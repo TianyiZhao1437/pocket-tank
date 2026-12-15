@@ -1,0 +1,9 @@
+# The CUSTOM 1.54inch build: an ESP32-S3 dev board + external 240x240 ST7789
+# LCD module over 4-wire SPI, no touch. On top of sdkconfig.defaults:
+#   idf.py -B build-lcd154 -DSDKCONFIG=build-lcd154/sdkconfig \
+#          -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.lcd154" build
+# Pins are in firmware/main/board_pins.h (L154_PIN_*) and display_port_st7789.c.
+CONFIG_POCKET_TANK_DISPLAY_SH8601=n
+CONFIG_POCKET_TANK_DISPLAY_ST7789=y
+CONFIG_POCKET_TANK_TOUCH_FT3168=n
+CONFIG_POCKET_TANK_AUDIO_ES8311=n

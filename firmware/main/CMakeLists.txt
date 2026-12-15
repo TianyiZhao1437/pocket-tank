@@ -17,6 +17,8 @@ else()
 endif()
 if(CONFIG_POCKET_TANK_DISPLAY_SH8601)
     list(APPEND SRCS display_port_sh8601.c)
+elseif(CONFIG_POCKET_TANK_DISPLAY_ST7789)   # the custom 1.54in 240x240 SPI panel (no touch)
+    list(APPEND SRCS display_port_st7789.c)
 elseif(CONFIG_POCKET_TANK_DISPLAY_JD9365)   # the P4's DSI panel (its own target: the component below is built there only)
     list(APPEND SRCS display_port_jd9365.c)
 else()
@@ -32,7 +34,7 @@ if(CONFIG_POCKET_TANK_AUDIO_ES8311)
 else()
     list(APPEND SRCS audio_port_stub.c)
 endif()
-set(REQ tankcore llm esp_partition spi_flash esp_timer esp_driver_spi esp_driver_i2c esp_driver_i2s esp_driver_gpio esp_driver_usb_serial_jtag esp_lcd nvs_flash esp_app_format
+set(REQ tankcore llm esp_partition spi_flash esp_timer esp_driver_spi esp_driver_i2c esp_driver_i2s esp_driver_gpio esp_driver_ledc esp_driver_usb_serial_jtag esp_lcd nvs_flash esp_app_format
         esp_wifi esp_netif esp_event esp_http_client esp_https_ota app_update json mbedtls bootloader_support fatfs sdmmc esp_driver_sdspi)
 if(IDF_TARGET STREQUAL "esp32p4")   # the home tank: the PPA scales its frame, LEDC dims its backlight, UART0 is its console
     list(APPEND REQ esp_driver_ppa esp_driver_ledc esp_driver_uart esp_mm)
