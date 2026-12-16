@@ -178,14 +178,14 @@
 #define B_PIN_TP_RST      40
 #define B_PIN_I2S_MCLK    42
 
-/* ---- the CUSTOM 1.54in build: an ESP32-S3 dev board + 240x240 ST7789 over 4-wire SPI,
- * no touch. These are the default wiring suggested for the external module:
+/* ---- the CUSTOM 1.8in build: an ESP32-S3 dev board + 128x160 ST7735S over 4-wire SPI,
+ * no touch, landscape 160x128. These are the default wiring suggested for the external module:
  *   VCC 3V3, GND GND, DIN/MOSI 11, CLK/SCLK 12, CS 10, DC 9, RST 8, BL 7.
- * Change them here if the wires move; display_port_st7789.c uses these names. */
-#define L154_PIN_LCD_MOSI 11
-#define L154_PIN_LCD_SCLK 12
-#define L154_PIN_LCD_CS   10
-#define L154_PIN_LCD_DC    9
-#define L154_PIN_LCD_RST   8
-#define L154_PIN_LCD_BL    7
+ * Change them here if the wires move; display_port_st7735.c uses these names. */
+#define L18_PIN_LCD_MOSI 11
+#define L18_PIN_LCD_SCLK 12
+#define L18_PIN_LCD_CS   10
+#define L18_PIN_LCD_DC    9
+#define L18_PIN_LCD_RST   8
+#define L18_PIN_LCD_BL    7
 #endif

@@ -1589,6 +1589,13 @@ static void run(tank_t *t, char *line) {
     } else if (!strcmp(c, "trail") && argc > 1) {    /* trail on|off (0.4): the tail's springs and the bend, or the rigid fish */
         tank_trail_off = !strcmp(argv[1], "off");
         ESP_LOGI(TAG, "trail %s", tank_trail_off ? "OFF (rigid, as 0.3)" : "ON");
+#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7735
+    } else if (!strcmp(c, "lcdtest")) {              /* 1.8in ST7735S build: 0 tank, 1 solid colour cycle (display/SPI vs image) */
+        extern void display_port_st7735_test(int mode);
+        int m = argc > 1 ? atoi(argv[1]) : 0;
+        display_port_st7735_test(m);
+        ESP_LOGI(TAG, "lcdtest %d", m);
+#endif
     } else {
         ESP_LOGW(TAG, "unknown: '%s' (help)", c);
     }

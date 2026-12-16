@@ -3485,12 +3485,12 @@ void app_main(void) {
     ESP_LOGI(TAG, "population %d (cap %d): %s + %s ...", tank.n_fish, POP_CAP,
              tank.fish[0].name, tank.n_fish > 1 ? tank.fish[1].name : "-");
     if (progression_setup_pending()) {           /* a new tank (fresh install, or a reset mid-flow): the welcome */
-#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7789
-        /* the custom 1.54in no-touch build: there is no glass to tap through
+#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7735
+        /* the custom 1.8in no-touch build: there is no glass to tap through
            the welcome/name/colour pages, so start the live tank directly.
            (The no-touch input scheme will bring its own setup handling.) */
         progression_setup_done(&tank);
-        ESP_LOGI(TAG, "first-run setup skipped (1.54in no-touch build): tank starts live");
+        ESP_LOGI(TAG, "first-run setup skipped (1.8in no-touch build): tank starts live");
 #else
         setup_begin(&tank);
         ESP_LOGI(TAG, "first-run setup: welcome, names, colours (director `setup off` drops it)");

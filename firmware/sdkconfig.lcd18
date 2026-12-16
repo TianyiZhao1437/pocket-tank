@@ -1,0 +1,9 @@
+# The CUSTOM 1.8inch build: an ESP32-S3 dev board + external 128x160 ST7735S
+# LCD module over 4-wire SPI, no touch, driven in landscape 160x128. On top of sdkconfig.defaults:
+#   idf.py -B build-lcd18 -DSDKCONFIG=build-lcd18/sdkconfig \
+#          -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.lcd18" build
+# Pins are in firmware/main/board_pins.h (L18_PIN_*) and display_port_st7735.c.
+CONFIG_POCKET_TANK_DISPLAY_SH8601=n
+CONFIG_POCKET_TANK_DISPLAY_ST7735=y
+CONFIG_POCKET_TANK_TOUCH_FT3168=n
+CONFIG_POCKET_TANK_AUDIO_ES8311=n
