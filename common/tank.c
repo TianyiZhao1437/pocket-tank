@@ -4626,6 +4626,8 @@ static void update_fish(tank_t *t, int idx, float dt) {
     f->energy    = clampf(f->energy + dt * ((f->goal.id == GOAL_REST || settled) ? 0.30f
 #ifdef TANK_P4
                           : -0.012f - f->speed / (g_pace_now[idx] > 1 ? g_pace_now[idx] : 1) / 4000.0f), 0, 10);   /* (THE HOME TANK'S PACE: the pocket's cost) */
+#elif defined(PT_FISH_ACTIVE)
+                          : -0.012f - f->speed / 5800.0f), 0, 10);   /* livelier cruise: same energy cost per px */
 #else
                           : -0.012f - f->speed / 4000.0f), 0, 10);
 #endif
@@ -4726,6 +4728,45 @@ static void update_fish(tank_t *t, int idx, float dt) {
     if (f->door == DOOR_ENTERING && fabsf(f->x - door_glass_x(f->door_edge)) > 46) f->door = DOOR_NONE;   /* in: a fish of this tank's water again */
     if (f->door == DOOR_PASSING && f->speed < 20) f->speed = 20;   /* accepted: off it goes (it may be hovering, facing in) */
     bool through = f->door == DOOR_PASSING || f->door == DOOR_ENTERING;
+
+#ifdef PT_FISH_ACTIVE
+    /* custom 1.8in build: keep the school cruising instead of hovering.
+     * Daytime fish that sit still for a couple of seconds, or orbit the reef/
+     * bubbles/rest for ~6-8 s, pick a fresh explore destination (ignoring
+     * low-energy/stress fish, feeding, spooking, doors and night sleep). */
+    {
+        static float s_idle_s[N_FISH_SLOTS];
+        static uint32_t s_idle_uid[N_FISH_SLOTS];
+        if (s_idle_uid[idx] != f->uid) { s_idle_uid[idx] = f->uid; s_idle_s[idx] = 0; }
+        bool can_roam = !t->night && !through && !t->feed_open && f->goal.id != GOAL_SEEK_FOOD &&
+                        f->goal.id != GOAL_FLEE_SHADOW && f->door == DOOR_NONE && !f->homeward &&
+                        !f->bolt_home && !f->deported && f->breather <= 0 && follow < 0 &&
+                        !t->ravenous && f->stress < 7.5f && !t->spawning &&
+                        !(t->greet_timer > 0 && f->trust >= 7.0f) &&
+                        !(t->hold_active && t->hold_time >= HOLD_ATTRACT_S);
+        if (!can_roam) s_idle_s[idx] = 0;
+        else {
+            if (f->speed < 12.0f) s_idle_s[idx] += dt; else s_idle_s[idx] = 0;
+            bool orbit = f->goal.id == GOAL_REST || f->goal.id == GOAL_VISIT_BUBBLES ||
+                         f->goal.id == GOAL_INSPECT_REEF || f->goal.id == GOAL_FOLLOW_FRIEND;
+            float orbit_max = 6.0f + 0.5f * (float)(f->uid % 5);
+            bool wake_rest = f->goal.id == GOAL_REST && f->energy > 1.8f && f->goal_age > 1.5f;
+            if (s_idle_s[idx] > 2.0f || (orbit && f->goal_age > orbit_max) || wake_rest) {
+                if (f->goal.id != GOAL_EXPLORE) f->goal_prev = f->goal.id;
+                f->goal.id = GOAL_EXPLORE;
+                f->goal.urgency = 4;
+                f->goal.confidence = 1.0f;
+                f->goal.runner_up = GOAL_COUNT;
+                f->goal_age = 0;
+                f->hesitate = 0;
+                f->explore_set = false;
+                f->gdepth_want = depth_pick(t, f, GOAL_EXPLORE);
+                f->pdepth_want = pdepth_pick(t, f, GOAL_EXPLORE);
+                s_idle_s[idx] = 0;
+            }
+        }
+    }
+#endif
 
 #ifdef PT_AUTO_EAT
     /* custom 1.8in knock-feed reflex: keeper pellets in the water (tank_feed)
@@ -5093,6 +5134,12 @@ static void update_fish(tank_t *t, int idx, float dt) {
     float yrate = turn_rate * 1.2f * (1 + f->goal.urgency * 0.06f) * dt;
     f->yaw += clampf(face - f->yaw, -yrate, yrate);
     float want = touch_speed >= 0 ? touch_speed : hes_speed >= 0 ? hes_speed : tg.speed * ugain;
+#ifdef PT_FISH_ACTIVE
+    if (!t->night && touch_speed < 0 && hes_speed < 0 &&
+        (f->goal.id == GOAL_EXPLORE || f->goal.id == GOAL_VISIT_BUBBLES ||
+         f->goal.id == GOAL_INSPECT_REEF || f->goal.id == GOAL_FOLLOW_FRIEND))
+        want *= 1.45f;
+#endif
 #ifdef TANK_P4
     {   /* THE HOME TANK'S PACE: a goal's own swim, by how far its point is (the reflexes above set theirs; the flights are left) */
         const float base = want;
