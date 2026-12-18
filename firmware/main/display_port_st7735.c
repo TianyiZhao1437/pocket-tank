@@ -58,6 +58,7 @@ static uint32_t s_frame_no;
 static int s_test_mode;
 static int64_t s_last_report;
 static int64_t s_flush_sum_us;
+static int64_t s_last_keepalive_us;                /* periodic fast re-config: heals a panel upset by noise/glitches */
 
 /* director `lcdtest [0|1]`: 0 = the tank, 1 = full-screen solid colour cycle
  * (red, green, blue, white, black). */
@@ -151,8 +152,11 @@ static void lcd_cmd(uint8_t cmd, const uint8_t *data, size_t len)
     cs_high();
 }
 
-/* ST7735S 128x160 init (LCDWiki MSP1803/MSP1804 1.8" module sequence) */
-static void st7735_init_sequence(void)
+/* ST7735S 128x160 init (LCDWiki MSP1803/MSP1804 1.8" module sequence).
+ * boot=true waits the datasheet wake/start-up times; boot=false is the fast
+ * keepalive sent between frames (no GRAM clear, display stays on) to recover
+ * from a display-off / sleep-in / stray-reset caused by SPI noise. */
+static void st7735_init_sequence(bool boot)
 {
     static const uint8_t b1[] = { 0x05, 0x3C, 0x3C };
     static const uint8_t b2[] = { 0x05, 0x3C, 0x3C };
@@ -173,7 +177,7 @@ static void st7735_init_sequence(void)
     static const uint8_t colmod[] = { 0x05 };      /* 16-bit RGB565 */
 
     lcd_cmd(0x11, NULL, 0);                         /* Sleep Out */
-    vTaskDelay(pdMS_TO_TICKS(120));
+    vTaskDelay(pdMS_TO_TICKS(boot ? 120 : 2));
     lcd_cmd(0xB1, b1, sizeof b1);                  /* frame rate control */
     lcd_cmd(0xB2, b2, sizeof b2);
     lcd_cmd(0xB3, b3, sizeof b3);
@@ -190,9 +194,9 @@ static void st7735_init_sequence(void)
     lcd_cmd(0xE1, e1, sizeof e1);                  /* -gamma */
     lcd_cmd(0x3A, colmod, sizeof colmod);          /* 16-bit/pixel */
     lcd_cmd(0x13, NULL, 0);                        /* Normal Display On */
-    vTaskDelay(pdMS_TO_TICKS(10));
+    if (boot) vTaskDelay(pdMS_TO_TICKS(10));
     lcd_cmd(0x29, NULL, 0);                        /* Display On */
-    vTaskDelay(pdMS_TO_TICKS(120));
+    if (boot) vTaskDelay(pdMS_TO_TICKS(120));
 }
 
 bool display_port_init(void)
@@ -240,7 +244,8 @@ bool display_port_init(void)
     gpio_set_level(L18_PIN_LCD_RST, 0); vTaskDelay(pdMS_TO_TICKS(50));
     gpio_set_level(L18_PIN_LCD_RST, 1); vTaskDelay(pdMS_TO_TICKS(120));
 
-    st7735_init_sequence();
+    st7735_init_sequence(true);
+    s_last_keepalive_us = esp_timer_get_time();
 
     s_up = true;
     ESP_LOGI(TAG, "1.8in ST7735S 128x160 up (landscape 160x128, RGB565, raw SPI %dMHz, MOSI %d SCLK %d CS %d DC %d RST %d BL %d)",
@@ -302,6 +307,17 @@ static void fill_chunk(const uint16_t *fb, int y0, int y1)
 void display_port_flush(const uint16_t *fb)
 {
     if (!s_up || !fb || !s_chunk) return;
+    int64_t now_us = esp_timer_get_time();
+    /* The ST7735S has no status readback on this 8-pin module (no MISO). A
+     * stray command on noisy dupont wires can silently put it into Sleep In /
+     * Display Off / software reset, leaving the backlight lit on a white
+     * panel while the firmware keeps rendering. Re-send the configuration
+     * registers between frames once a second; this does not touch GRAM, so
+     * it is invisible on a healthy panel and restores it within ~1-2 s. */
+    if (now_us - s_last_keepalive_us >= 1000000LL) {
+        s_last_keepalive_us = now_us;
+        st7735_init_sequence(false);
+    }
     int64_t t0 = esp_timer_get_time();
     static const uint8_t caset[] = { 0x00, 0x00, 0x00, (uint8_t)(LCD_W - 1) };
     static const uint8_t raset[] = { 0x00, 0x00, 0x00, (uint8_t)(LCD_H - 1) };
