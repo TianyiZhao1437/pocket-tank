@@ -1694,7 +1694,18 @@ static bool g_gaze_on; static float g_gaze_x, g_gaze_y;
 void render_debug_gaze(bool on, float gx, float gy) { g_gaze_on = on; g_gaze_x = gx; g_gaze_y = gy; }
 static bool g_gaze_still;                   /* (the tests that compare a frame with an older release's: every eye as 0.4.2 drew it) */
 void render_debug_gaze_still(bool on) { g_gaze_still = on; }
-static void draw_fish_core(ctx_t *c, const fish_t *f, float beat, bool asleep, float mark, float floor_y) {
+#ifdef PT_FISH_DETAIL
+#define FISH_VIEW_SCALE 1.32f                  /* custom 1.8in build: draw the tank's fish a little bigger, so eyes/fins survive */
+#else
+#define FISH_VIEW_SCALE 1.0f
+#endif
+static void draw_fish_core(ctx_t *c, const fish_t *f, float beat, bool asleep, float mark, float floor_y, float view_scale) {
+#ifdef PT_FISH_DETAIL
+    fish_t fv;
+    if (view_scale != 1.0f) { fv = *f; fv.size *= view_scale; f = &fv; }
+#else
+    (void)view_scale;
+#endif
     fish_form_t fm_; const fish_form_t *fm = form_of(f, &fm_);
     float fl_[3]; const float *fl = finl_of(f, fl_);
     const float H = fm->h;
@@ -1789,8 +1800,13 @@ static void draw_fish_core(ctx_t *c, const fish_t *f, float beat, bool asleep, f
             for (int i = -1; i <= 1; i++) {
                 float lx = fm->bar_x + i * fm->bar_dx, s = fabsf(yaw_at(yh, yt, lx));
                 if (s > 0.25f)
+#ifdef PT_FISH_DETAIL
+                    fill_ellipse(c, TX(lx, 0), TY(lx, 0), 2.15f * mark * s, 0.52f * H * mark,
+                                 f->accent, (int)(225 * (s - 0.25f) / 0.75f));
+#else
                     fill_ellipse(c, TX(lx, 0), TY(lx, 0), 2 * mark * s, 0.5f * H * mark,
                                  f->accent, (int)(150 * (s - 0.25f) / 0.75f));
+#endif
             }
         } else {
             /* MASK: the face, the body cut along a curved gill edge just
@@ -1849,12 +1865,23 @@ static void draw_fish_core(ctx_t *c, const fish_t *f, float beat, bool asleep, f
     } else if (asleep) {
         fill_ellipse(c, TX(ex, ey), TY(ex, ey), 2.2f, 0.7f, 0x9fb4b8, 200);
     } else {
+#ifdef PT_FISH_DETAIL
+        /* a readable eye on the 156x128 panel: dark rim, larger white, stronger pupil */
+        fill_ellipse(c, TX(ex, ey), TY(ex, ey), 3.05f, 3.05f, 0x07181d, 235);
+        fill_ellipse(c, TX(ex, ey), TY(ex, ey), 2.45f, 2.45f, 0xffffff, 255);
+        if (gz) {
+            const float lx = ex + gzx * GAZE_REACH_PX / f->size, ly = ey + gzy * GAZE_REACH_PX / f->size;
+            fill_ellipse(c, TX(lx, ly), TY(lx, ly), 1.25f, 1.25f, 0x031015, 255);
+        } else
+        fill_ellipse(c, TX(ex + 0.65f, ey), TY(ex + 0.65f, ey), 1.25f, 1.25f, 0x031015, 255);
+#else
         fill_ellipse(c, TX(ex, ey), TY(ex, ey), 2.2f, 2.2f, 0xffffff, 255);
         if (gz) {
             const float lx = ex + gzx * GAZE_REACH_PX / f->size, ly = ey + gzy * GAZE_REACH_PX / f->size;
             fill_ellipse(c, TX(lx, ly), TY(lx, ly), 1.1f, 1.1f, 0x031015, 255);
         } else
         fill_ellipse(c, TX(ex + 0.7f, ey), TY(ex + 0.7f, ey), 1.1f, 1.1f, 0x031015, 255);
+#endif
     }
     if (evo) evo_draw(c, &xf, fm, fp, nf, EVL_FRONT, tail, lag, body, fin);
 #undef TX
@@ -1945,10 +1972,10 @@ static void draw_fish(ctx_t *c, const tank_t *t, const fish_t *f) {
        the line and the window would cut it flat. Drawn that much higher, it
        lies on the sand with its mouth at the pellet - smoothly, the lift
        growing as it sinks - and only a fin ever reaches the window's edge. */
-    float sink = f->y + 10 * f->size - FISH_FLOOR_Y;
+    float sink = f->y + 10 * f->size * FISH_VIEW_SCALE - FISH_FLOOR_Y;
     g_evo_dark = t->night;                              /* (0.4.3) the light is off: a glowing part glows wider */
-    if (sink > 0) { fish_t g = *f; g.y -= sink; draw_fish_core(&cf, &g, f->beat, asleep, 1.0f, FISH_FLOOR_Y); }
-    else draw_fish_core(&cf, f, f->beat, asleep, 1.0f, FISH_FLOOR_Y);
+    if (sink > 0) { fish_t g = *f; g.y -= sink; draw_fish_core(&cf, &g, f->beat, asleep, 1.0f, FISH_FLOOR_Y, FISH_VIEW_SCALE); }
+    else draw_fish_core(&cf, f, f->beat, asleep, 1.0f, FISH_FLOOR_Y, FISH_VIEW_SCALE);
     g_evo_dark = false;
     /* THE HOUR BEFORE (0.4.3): an elder about to be READY TO EVOLVE trails a few sparkles - four-point stars, a shape as
        well as a light (the keeper sees it coming; its card says SOMETHING IS HAPPENING). Each star is left in the water
@@ -12848,7 +12875,7 @@ static void draw_still_c(ctx_t *cc, float x, float y, float size, fish_t *f, con
                 memcpy(f->body, form->body, sizeof f->body); memcpy(f->finl, form->finl, sizeof f->finl); }   /* (evo: a paragon's part shows wherever the fish is drawn, 0.4.3) */
     if (room > 0) fish_fit(f, x, y, size, room); else { f->x = x; f->y = y; f->size = size; }
     tank_fish_face(f);                           /* side-on, facing right */
-    draw_fish_core(&c, f, tank_phase(clock, tank_fish_beat_rate(f)), false, f->size, 1e9f);   /* (a still's pace never changes: the clock's) */
+    draw_fish_core(&c, f, tank_phase(clock, tank_fish_beat_rate(f)), false, f->size, 1e9f, 1.0f);   /* (a still's pace never changes: the clock's) */
 }
 void render_fish_preview(uint16_t *fb, int stride, float x, float y, float size,
                          uint32_t body, uint32_t fin, uint32_t accent, const fish_t *form, float room, double clock) {

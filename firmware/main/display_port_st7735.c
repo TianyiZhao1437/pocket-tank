@@ -60,6 +60,37 @@ static int64_t s_last_report;
 static int64_t s_flush_sum_us;
 static int64_t s_last_keepalive_us;                /* periodic fast re-config: heals a panel upset by noise/glitches */
 
+/* Centred bilinear resampler tables (448x368 -> 156x128): four source
+ * taps per output pixel, precomputed in Q8 fixed point. Sharper and cleaner
+ * than the old top-left 2x2 sample, while staying as cheap on the ESP32. */
+typedef struct { int16_t i0, i1, f; } bilin_t;
+static bilin_t s_bx[IMG_W], s_by[LCD_H];
+static bool s_tables_built;
+
+static void build_filter_tables(void)
+{
+    if (s_tables_built) return;
+    for (int dx = 0; dx < IMG_W; dx++) {
+        float s = (dx + 0.5f) * (float)TANK_W / (float)IMG_W - 0.5f;
+        if (s < 0) s = 0;
+        if (s > (float)(TANK_W - 1)) s = (float)(TANK_W - 1);
+        int i0 = (int)s, i1 = i0 + 1 < (int)TANK_W ? i0 + 1 : i0;
+        int f = (int)((s - (float)i0) * 256.0f + 0.5f);
+        if (i0 == i1) f = 0;
+        s_bx[dx].i0 = (int16_t)i0; s_bx[dx].i1 = (int16_t)i1; s_bx[dx].f = (int16_t)f;
+    }
+    for (int dy = 0; dy < LCD_H; dy++) {
+        float s = (dy + 0.5f) * (float)TANK_H / (float)LCD_H - 0.5f;
+        if (s < 0) s = 0;
+        if (s > (float)(TANK_H - 1)) s = (float)(TANK_H - 1);
+        int i0 = (int)s, i1 = i0 + 1 < (int)TANK_H ? i0 + 1 : i0;
+        int f = (int)((s - (float)i0) * 256.0f + 0.5f);
+        if (i0 == i1) f = 0;
+        s_by[dy].i0 = (int16_t)i0; s_by[dy].i1 = (int16_t)i1; s_by[dy].f = (int16_t)f;
+    }
+    s_tables_built = true;
+}
+
 /* director `lcdtest [0|1]`: 0 = the tank, 1 = full-screen solid colour cycle
  * (red, green, blue, white, black). */
 void display_port_st7735_test(int mode) { s_test_mode = mode; s_frame_no = 0; }
@@ -202,6 +233,7 @@ static void st7735_init_sequence(bool boot)
 bool display_port_init(void)
 {
     if (s_up) return true;
+    build_filter_tables();
     backlight_init();
     backlight_set(0);
 
@@ -256,14 +288,6 @@ bool display_port_init(void)
     return true;
 }
 
-static inline uint16_t avg4_rgb565(uint16_t a, uint16_t b, uint16_t c, uint16_t d)
-{
-    unsigned r = ((a >> 11) & 31) + ((b >> 11) & 31) + ((c >> 11) & 31) + ((d >> 11) & 31);
-    unsigned g = ((a >> 5) & 63) + ((b >> 5) & 63) + ((c >> 5) & 63) + ((d >> 5) & 63);
-    unsigned bl = (a & 31) + (b & 31) + (c & 31) + (d & 31);
-    return (uint16_t)(((r >> 2) << 11) | ((g >> 2) << 5) | (bl >> 2));
-}
-
 static inline void put_pixel(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)(v >> 8);                      /* ST7735S RGB565: MSB first (big-endian) */
@@ -276,16 +300,16 @@ static void fill_solid(uint16_t color)
 }
 
 /* rows [y0, y1) of the 160x128 output: the 448x368 tank scaled to 156x128
- * centred (2 px black bars at the sides) */
+ * centred (2 px black bars at the sides), centred bilinear 2x2 */
 static void fill_chunk(const uint16_t *fb, int y0, int y1)
 {
     for (int y = y0; y < y1; y++) {
         uint8_t *row = s_chunk + (size_t)(y - y0) * LCD_W * LCD_PIX_BYTES;
         int dy = s_inverted ? (LCD_H - 1 - y) : y;
-        int sy0 = (dy * (int)TANK_H) / LCD_H;
-        int sy1 = sy0 + 1 < (int)TANK_H ? sy0 + 1 : sy0;
-        const uint16_t *r0 = fb + (size_t)sy0 * (int)TANK_W;
-        const uint16_t *r1 = fb + (size_t)sy1 * (int)TANK_W;
+        const bilin_t *by = &s_by[dy];
+        const uint16_t *r0 = fb + (size_t)by->i0 * (int)TANK_W;
+        const uint16_t *r1 = fb + (size_t)by->i1 * (int)TANK_W;
+        const int fy = by->f, gy = 256 - fy;
         for (int x = 0; x < LCD_W; x++) {
             if (x < IMG_X0 || x >= IMG_X0 + IMG_W) {
                 row[x * 2] = 0; row[x * 2 + 1] = 0;
@@ -293,13 +317,23 @@ static void fill_chunk(const uint16_t *fb, int y0, int y1)
             }
             int ix = x - IMG_X0;
             int dx = s_inverted ? (IMG_W - 1 - ix) : ix;
-            int sx0 = (dx * (int)TANK_W) / IMG_W;
-            int sx1 = sx0 + 1 < (int)TANK_W ? sx0 + 1 : sx0;
-            /* PT_FB_SWAP=1: the frame holds each pixel byte-swapped (wire order);
-             * unswap for the RGB565 channel average, then send MSB first again */
-            uint16_t v = avg4_rgb565(FB_SWAP16(r0[sx0]), FB_SWAP16(r0[sx1]),
-                                     FB_SWAP16(r1[sx0]), FB_SWAP16(r1[sx1]));
-            put_pixel(row + (size_t)x * LCD_PIX_BYTES, v);
+            const bilin_t *bx = &s_bx[dx];
+            const int fx = bx->f, gx = 256 - fx;
+            /* PT_FB_SWAP=1: the frame holds each pixel byte-swapped (wire order) */
+            const uint16_t p00 = FB_SWAP16(r0[bx->i0]), p10 = FB_SWAP16(r0[bx->i1]);
+            const uint16_t p01 = FB_SWAP16(r1[bx->i0]), p11 = FB_SWAP16(r1[bx->i1]);
+            const int32_t w00 = gx * gy, w10 = fx * gy, w01 = gx * fy, w11 = fx * fy;
+            int32_t ar = (int32_t)((p00 >> 11) & 31) * w00 + (int32_t)((p10 >> 11) & 31) * w10
+                       + (int32_t)((p01 >> 11) & 31) * w01 + (int32_t)((p11 >> 11) & 31) * w11;
+            int32_t ag = (int32_t)((p00 >> 5) & 63) * w00 + (int32_t)((p10 >> 5) & 63) * w10
+                       + (int32_t)((p01 >> 5) & 63) * w01 + (int32_t)((p11 >> 5) & 63) * w11;
+            int32_t ab = (int32_t)(p00 & 31) * w00 + (int32_t)(p10 & 31) * w10
+                       + (int32_t)(p01 & 31) * w01 + (int32_t)(p11 & 31) * w11;
+            int r = (int)((ar + (1 << 15)) >> 16); if (r > 31) r = 31;
+            int g = (int)((ag + (1 << 15)) >> 16); if (g > 63) g = 63;
+            int b = (int)((ab + (1 << 15)) >> 16); if (b > 31) b = 31;
+            uint16_t v = (uint16_t)((r << 11) | (g << 5) | b);
+            put_pixel(row + (size_t)x * LCD_PIX_BYTES, v);   /* ST7735S RGB565 MSB first */
         }
     }
 }

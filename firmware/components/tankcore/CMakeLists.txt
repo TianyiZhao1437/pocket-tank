@@ -59,8 +59,8 @@ endif()
 if(CONFIG_POCKET_TANK_TAB5)    # the small home tank (M5Stack Tab5): the same world, 720 tall - and its own hardware (TANK_TAB5_HW: the
     target_compile_definitions(${COMPONENT_LIB} PUBLIC TANK_TAB5 TANK_TAB5_HW)   # firmware's ports; TANK_TAB5 alone is the 720-tall world)
 endif()
-if(CONFIG_POCKET_TANK_DISPLAY_ST7735)   # the custom 1.8in no-touch build: grass at half its usual drawn height; keeper food draws fish
-    target_compile_definitions(${COMPONENT_LIB} PUBLIC PT_VEG_HALF=1 PT_AUTO_EAT=1)
+if(CONFIG_POCKET_TANK_DISPLAY_ST7735)   # the custom 1.8in no-touch build: half-height grass, keeper food draws fish, larger/crisper fish
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC PT_VEG_HALF=1 PT_AUTO_EAT=1 PT_FISH_DETAIL=1)
 endif()
 if(CONFIG_POCKET_TANK_P4_LCD7) # BETA (2026-11-22): the Waveshare 7 inch - the Tab5's 720-tall world on Waveshare's board (docs/board-p4-7-8-beta.md)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC TANK_TAB5 TANK_P4_LCD7 TANK_P4_BETA)
