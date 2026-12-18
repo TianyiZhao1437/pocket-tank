@@ -61,6 +61,9 @@
 #include "octopus.h"
 #include "audio_port.h"
 #include "audio.h"
+#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7735
+#include "mic_port.h"
+#endif
 #include "notice.h"
 #include "tank_events.h"
 #include "setup.h"
@@ -2404,6 +2407,14 @@ static void tank_task(void *arg) {
           if (uq != kept_uq) { nvs_u8_put("uq", uq); kept_uq = uq; } }
         touch_port_poll(&tank);
         director_poll(&tank);
+#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7735
+        if (mic_port_take_knock()) {       /* I2S mic knock -> drop 3 pellets at the surface centre */
+            if (!s_jm && !setup_active() && !touch_port_confirm_up() && !adv_up()) {
+                tank_feed(&tank, TANK_FX0 + TANK_FW * 0.5f, 3);
+                ESP_LOGI(TAG, "mic: knock -> fed 3 pellets");
+            }
+        }
+#endif
         link_dev_poll(&tank);              /* the tank link with ghost fish, while `link on` (docs/tank-link-0.4.md) */
         int ans = touch_port_confirm_take();
         if (ans == RESET_ANS_ERASE || ans == RESET_ANS_ERASE_WIFI) {   /* (0.4.2) the hold is done: ERASING goes on the glass FIRST - the erase
@@ -3336,6 +3347,9 @@ void app_main(void) {
       ESP_LOGI(TAG, "swim depth: %u KB %s", (unsigned)(render_depth_buf_bytes() / 1024), dep ? "in PSRAM" : "NOT allocated - every fish in front of the grass"); }
     codec_port_init(board_i2c_bus());  /* the ES8311 fully down until a cue needs it (its digital side shares VCC3V3) */
     audio_port_init(board_i2c_bus());  /* the sound bank + player task (docs/AUDIO.md); silent without the codec */
+#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7735
+    mic_port_init();                   /* I2S MEMS mic knock detector (SCK 4 / WS 5 / SD 6) */
+#endif
     tank_events_set(on_tank_event, NULL);
     director_init();                  /* serial scenario console (filming / bench) */
 #ifdef CONFIG_POCKET_TANK_RADIO_HOSTED

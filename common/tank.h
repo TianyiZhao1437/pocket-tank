@@ -295,6 +295,10 @@ typedef enum { VEG_KIND_GRASS, VEG_KIND_SWORD } veg_kind_t;
 #else
 #define VEG_SEG_PX 3.2f
 #endif
+#ifdef PT_VEG_HALF
+#undef VEG_SEG_PX
+#define VEG_SEG_PX 1.6f      /* custom 1.8in ST7735 build: grass drawn about half as tall */
+#endif
 #define VEG_PAY_PX 3.2f
 int tank_algae_cells(void);                    /* the cells that are on the glass: all of them in the rectangle, the circle's in the bowl */
 #define ALGAE_DIRTY 0.15f                      /* film on more of the glass than this =

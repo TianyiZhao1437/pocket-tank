@@ -188,4 +188,8 @@
 #define L18_PIN_LCD_DC    9
 #define L18_PIN_LCD_RST   8
 #define L18_PIN_LCD_BL    7
+/* I2S MEMS microphone (INMP441-style: SCK->BCLK, WS->LRCLK, SD->DIN, L/R->GND) */
+#define L18_PIN_MIC_SCK   4
+#define L18_PIN_MIC_WS    5
+#define L18_PIN_MIC_SD    6
 #endif

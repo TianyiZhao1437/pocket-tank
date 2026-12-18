@@ -4727,7 +4727,37 @@ static void update_fish(tank_t *t, int idx, float dt) {
     if (f->door == DOOR_PASSING && f->speed < 20) f->speed = 20;   /* accepted: off it goes (it may be hovering, facing in) */
     bool through = f->door == DOOR_PASSING || f->door == DOOR_ENTERING;
 
+#ifdef PT_AUTO_EAT
+    /* custom 1.8in knock-feed reflex: keeper pellets in the water (tank_feed)
+     * draw every free fish at once, regardless of the advisor's pastime or
+     * hunger band. The model's goal is left untouched; only this tick's
+     * steering and target follow the nearest player pellet. */
+    bool food_call = false;
+    int food_i = -1;
+    if (!through && f->goal.id != GOAL_FLEE_SHADOW &&
+        f->door == DOOR_NONE && !f->homeward && !f->bolt_home && !f->deported && follow < 0) {
+        float best = 1e9f;
+        for (int k = 0; k < MAX_FOOD; k++) {
+            if (!t->food[k].alive || !t->food[k].from_player) continue;
+            float d = tank_dist(f->x, f->y, t->food[k].x, t->food[k].y);
+            if (d < best) { best = d; food_i = k; }
+        }
+        if (food_i >= 0) {
+            food_call = true;
+            f->breather = 0;               /* leave the fronds for a meal */
+            settled = false;
+        }
+    }
+#endif
+
     target_t tg = target_for_goal(t, idx, f->goal.id, false);
+#ifdef PT_AUTO_EAT
+    if (food_call) {
+        tg.x = t->food[food_i].x; tg.y = t->food[food_i].y;
+        tg.speed = 38 + 30 * f->bold;
+        tg.valid = true;
+    }
+#endif
     /* fish prefer shallow climb/dive angles while cruising; full vertical
      * agility stays available for urgent goals */
     bool agile = f->goal.id == GOAL_FLEE_SHADOW || f->goal.id == GOAL_DART_PLAY;
@@ -4749,6 +4779,9 @@ static void update_fish(tank_t *t, int idx, float dt) {
      * instead of hovering above it on wall-avoidance (the "staring" bug) */
     bool final_approach = f->goal.id == GOAL_SEEK_FOOD &&
                           tank_dist(f->x, f->y, tg.x, tg.y) < 40;
+#ifdef PT_AUTO_EAT
+    if (food_call) final_approach = tank_dist(f->x, f->y, tg.x, tg.y) < 40;
+#endif
     bool hit; float push = wall_avoidance(f, &hit);
     if (through) hit = false;                               /* the open door is no wall */
     /* nor on the way to it: in the doorway band the glass's push (34 px) held a fish
@@ -4914,6 +4947,14 @@ static void update_fish(tank_t *t, int idx, float dt) {
             touch_speed = tank_dist(f->x, f->y, wx, wy) > 18
                         ? lerpf(40, 68, clampf(f->hunger / 10.0f, 0, 1)) : 22;
         }
+#ifdef PT_AUTO_EAT
+    } else if (food_call) {
+        /* automatic eat: head for the nearest keeper pellet and let the
+         * existing eat_nearby_food bite handle the meal */
+        float to = atan2f((tg.y - f->y) * 0.9f, tg.x - f->x);
+        desired = norm_ang(desired + norm_ang(to - desired) * 0.9f);
+        touch_speed = (38 + 30 * f->bold) * (0.9f + 0.25f * clampf(f->hunger / 10.0f, 0, 1));
+#endif
     } else if (f->breather > 0) {
         /* the breather: to the fronds at a tired cruise, then a hover (the
          * canopy's own slowing below keeps it gentle); the goal stays */

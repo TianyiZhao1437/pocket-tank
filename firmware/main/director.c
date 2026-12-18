@@ -34,6 +34,9 @@ bool net_port_set_manifest_url(const char *url);
 #include "codec_port.h"
 #include "audio_port.h"
 #include "imu_port.h"
+#ifdef CONFIG_POCKET_TANK_DISPLAY_ST7735
+#include "mic_port.h"
+#endif
 #include "link_spike.h"
 #include "link_dev.h"
 #include "update_mode.h"
@@ -1595,6 +1598,19 @@ static void run(tank_t *t, char *line) {
         int m = argc > 1 ? atoi(argv[1]) : 0;
         display_port_st7735_test(m);
         ESP_LOGI(TAG, "lcdtest %d", m);
+    } else if (!strcmp(c, "mic")) {                  /* mic | mic knock | mic thr <value> */
+        if (argc > 1 && !strcmp(argv[1], "knock")) {
+            mic_port_simulate_knock();
+            ESP_LOGI(TAG, "mic: simulated knock");
+        } else if (argc > 1 && !strcmp(argv[1], "thr")) {
+            int32_t v = argc > 2 ? (int32_t)atoi(argv[2]) : 0;
+            mic_port_set_threshold(v);
+            ESP_LOGI(TAG, "mic: threshold %ld (%s)", (long)v, v > 0 ? "fixed" : "adaptive");
+        } else {
+            int32_t pk, fl, th; int kn; bool ok;
+            mic_port_get(&pk, &fl, &th, &kn, &ok);
+            ESP_LOGI(TAG, "mic: %s peak=%ld floor=%ld thr=%ld knocks=%d", ok ? "up" : "off", (long)pk, (long)fl, (long)th, kn);
+        }
 #endif
     } else {
         ESP_LOGW(TAG, "unknown: '%s' (help)", c);
